@@ -1,0 +1,88 @@
+name: Build G7615V2
+
+on:
+  workflow_dispatch:        # 支持在 Actions 页面手动点 "Run workflow"
+  push:
+    branches: [ master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ccache clang cmake file gawk gettext \
+            git libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev \
+            libssl-dev libtool libyaml-dev libz-dev lld llvm ninja-build \
+            patch python3 python3-pip python3-ply python3-docutils \
+            python3-pyelftools quilt rsync scons squashfs-tools subversion \
+            swig texinfo uglifyjs unzip vim wget xmlto xxd zlib1g-dev zstd
+
+      - name: Cache download cache & toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            dl
+            staging_dir
+            build_dir/target-*
+          key: zwrt-g7615v2-${{ runner.os }}-${{ hashFiles('feeds.conf.default') }}
+          restore-keys: |
+            zwrt-g7615v2-${{ runner.os }}-
+
+      - name: Feeds & config
+        run: |
+          # EasyTier 不在官方源，追加官方仓库作为外部 feed
+          echo 'src-git easytier https://github.com/EasyTier/luci-app-easytier' >> feeds.conf.default
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          cat > .config <<'EOF'
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2=y
+          CONFIG_PACKAGE_luci-app-zte-iptv=y
+          CONFIG_PACKAGE_luci-app-openclash=y
+          CONFIG_PACKAGE_luci-app-easytier=y
+          CONFIG_PACKAGE_fwupdate=y
+          CONFIG_PACKAGE_luci-app-fwupdate=y
+          CONFIG_PACKAGE_luci-app-lxc=y
+          EOF
+          make defconfig
+
+      - name: Verify selected packages
+        run: |
+          for pkg in luci-app-zte-iptv luci-app-openclash luci-app-easytier \
+                     fwupdate luci-app-fwupdate luci-app-lxc dnsmasq-full; do
+            if grep -q "^CONFIG_PACKAGE_${pkg}=y" .config; then
+              echo "[OK] ${pkg}"
+            else
+              echo "[FAIL] ${pkg} 未进入 .config"
+              exit 1
+            fi
+          done
+          if grep -q "^CONFIG_PACKAGE_dnsmasq=y" .config; then
+            echo "[FAIL] dnsmasq 与 dnsmasq-full 同时存在"
+            exit 1
+          fi
+          echo "All packages selected correctly."
+
+      - name: Download source packages
+        run: make download -j$(nproc) || make download -j1
+
+      - name: Build
+        run: make -j$(nproc) || make -j1 V=sc
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: g7615v2-firmware
+          path: |
+            bin/targets/zte/zx279133/*initramfs*.itb
+            bin/targets/zte/zx279133/*sysupgrade*.bin
