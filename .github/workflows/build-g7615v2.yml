@@ -1,10 +1,8 @@
 name: Build G7615V2
-
 on:
   workflow_dispatch:
   push:
     branches: [ master ]
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -39,6 +37,7 @@ jobs:
           CCACHE_DIR: ${{ github.workspace }}/.ccache
         run: |
           echo 'src-git easytier https://github.com/EasyTier/luci-app-easytier' >> feeds.conf.default
+          echo 'src-git argonconfig https://github.com/jerrykuku/luci-app-argon-config' >> feeds.conf.default
           ./scripts/feeds update -a
           ./scripts/feeds install -a
           sed -i 's/--set=llvm.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/' feeds/packages/lang/rust/Makefile
@@ -58,6 +57,9 @@ jobs:
           CONFIG_PACKAGE_luci-app-prism=y
           CONFIG_PACKAGE_luci-app-flowproxy=y
           CONFIG_PACKAGE_luci-app-lumen=y
+          CONFIG_PACKAGE_luci-theme-argon=y
+          CONFIG_PACKAGE_luci-app-argon-config=y
+          CONFIG_PACKAGE_luci-theme-aerowrt=y
           EOF
           make defconfig
           grep -rn "HOST_BUILD_DEPENDS.*+rust\b\|DEPENDS:=.*+rust\b" \
@@ -65,7 +67,8 @@ jobs:
           for pkg in luci-app-zte-iptv luci-app-openclash luci-app-easytier \
                      luci-app-filebrowser luci-i18n-filebrowser-zh-cn \
                      fwupdate luci-app-fwupdate \
-                     luci-app-prism luci-app-flowproxy luci-app-lumen; do
+                     luci-app-prism luci-app-flowproxy luci-app-lumen \
+                     luci-theme-argon luci-app-argon-config luci-theme-aerowrt; do
             grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || { echo "[FAIL] ${pkg}"; exit 1; }
           done
       - name: Download & Build
