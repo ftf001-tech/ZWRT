@@ -8,7 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 480
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -43,6 +43,12 @@ jobs:
           echo 'src-git easytier https://github.com/EasyTier/luci-app-easytier' >> feeds.conf.default
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+
+          # ---- 修复：rust 1.96.0 CI-LLVM 产物 404 ----
+          sed -i 's/--set=llvm.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/' feeds/packages/lang/rust/Makefile
+          grep -n 'download-ci-llvm' feeds/packages/lang/rust/Makefile \
+            || { echo "[FAIL] 未找到 download-ci-llvm，feed 结构可能变化"; exit 1; }
+
           cat > .config <<'EOF'
           CONFIG_TARGET_zte=y
           CONFIG_TARGET_zte_zx279133=y
@@ -50,6 +56,8 @@ jobs:
           CONFIG_PACKAGE_luci-app-zte-iptv=y
           CONFIG_PACKAGE_luci-app-openclash=y
           CONFIG_PACKAGE_luci-app-easytier=y
+          CONFIG_PACKAGE_luci-app-filebrowser=y
+          CONFIG_PACKAGE_luci-i18n-filebrowser-zh-cn=y
           CONFIG_PACKAGE_fwupdate=y
           CONFIG_PACKAGE_luci-app-fwupdate=y
           EOF
@@ -58,7 +66,8 @@ jobs:
       - name: Verify selected packages
         run: |
           for pkg in luci-app-zte-iptv luci-app-openclash luci-app-easytier \
-                     fwupdate luci-app-fwupdate dnsmasq-full; do
+                     luci-app-filebrowser luci-i18n-filebrowser-zh-cn \
+                     fwupdate luci-app-fwupdate luci-base dnsmasq-full; do
             if grep -q "^CONFIG_PACKAGE_${pkg}=y" .config; then
               echo "[OK] ${pkg}"
             else
