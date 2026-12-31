@@ -8,6 +8,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
       - uses: actions/checkout@v4
       - name: Install build dependencies
         run: |
@@ -21,13 +30,12 @@ jobs:
             patch python3 python3-pip python3-ply python3-docutils \
             python3-pyelftools quilt rsync scons squashfs-tools subversion \
             swig texinfo uglifyjs unzip vim wget xmlto xxd zlib1g-dev zstd
-      - name: Cache dl & toolchain & build & ccache
+      - name: Cache dl & toolchain & ccache
         uses: actions/cache@v4
         with:
           path: |
             dl
             staging_dir
-            build_dir/target-*
             .ccache
           key: zwrt-g7615v2-${{ runner.os }}-${{ hashFiles('feeds.conf.default') }}
           restore-keys: |
@@ -46,6 +54,7 @@ jobs:
           CONFIG_TARGET_zte_zx279133=y
           CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2=y
           CONFIG_CCACHE=y
+          CONFIG_LUCI_LANG_zh_Hans=y
           CONFIG_PACKAGE_luci-app-zte-iptv=y
           CONFIG_PACKAGE_luci-app-openclash=y
           CONFIG_PACKAGE_luci-app-easytier=y
@@ -58,16 +67,24 @@ jobs:
           CONFIG_PACKAGE_luci-app-lumen=y
           CONFIG_PACKAGE_luci-theme-argon=y
           CONFIG_PACKAGE_luci-theme-aerowrt=y
+          CONFIG_PACKAGE_luci-i18n-easytier-zh-cn=y
+          CONFIG_PACKAGE_luci-i18n-argon-zh-cn=y
           EOF
           make defconfig
           grep -rn "HOST_BUILD_DEPENDS.*+rust\b\|DEPENDS:=.*+rust\b" \
             feeds/packages package --include=Makefile 2>/dev/null | head -15 || true
+          grep -q "^CONFIG_LUCI_LANG_zh_Hans=y" .config || { echo "[FAIL] LUCI_LANG_zh_Hans"; exit 1; }
           for pkg in luci-app-zte-iptv luci-app-openclash luci-app-easytier \
                      luci-app-filebrowser luci-i18n-filebrowser-zh-cn \
                      fwupdate luci-app-fwupdate \
                      luci-app-prism luci-app-flowproxy luci-app-lumen \
                      luci-theme-argon luci-theme-aerowrt; do
             grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || { echo "[FAIL] ${pkg}"; exit 1; }
+          done
+          for pkg in luci-i18n-easytier-zh-cn luci-i18n-argon-zh-cn; do
+            grep -q "^CONFIG_PACKAGE_${pkg}=y" .config \
+              && echo "[OK] ${pkg}" \
+              || echo "[WARN] ${pkg} not explicit, relying on LUCI_LANG auto-select"
           done
       - name: Download & Build
         env:
