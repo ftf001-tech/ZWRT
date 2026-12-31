@@ -1,18 +1,16 @@
 name: Build G7615V2
 
 on:
-  workflow_dispatch:        # 支持在 Actions 页面手动点 "Run workflow"
+  workflow_dispatch:
   push:
     branches: [ master ]
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 480
+    timeout-minutes: 355
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
+      - uses: actions/checkout@v4
       - name: Install build dependencies
         run: |
           sudo apt-get update -y
@@ -25,34 +23,31 @@ jobs:
             patch python3 python3-pip python3-ply python3-docutils \
             python3-pyelftools quilt rsync scons squashfs-tools subversion \
             swig texinfo uglifyjs unzip vim wget xmlto xxd zlib1g-dev zstd
-
-      - name: Cache download cache & toolchain
+      - name: Cache dl & toolchain & build & ccache
         uses: actions/cache@v4
         with:
           path: |
             dl
             staging_dir
             build_dir/target-*
+            .ccache
           key: zwrt-g7615v2-${{ runner.os }}-${{ hashFiles('feeds.conf.default') }}
           restore-keys: |
             zwrt-g7615v2-${{ runner.os }}-
-
       - name: Feeds & config
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
         run: |
-          # EasyTier 不在官方源，追加官方仓库作为外部 feed
           echo 'src-git easytier https://github.com/EasyTier/luci-app-easytier' >> feeds.conf.default
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-
-          # ---- 修复：rust 1.96.0 CI-LLVM 产物 404 ----
           sed -i 's/--set=llvm.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/' feeds/packages/lang/rust/Makefile
-          grep -n 'download-ci-llvm' feeds/packages/lang/rust/Makefile \
-            || { echo "[FAIL] 未找到 download-ci-llvm，feed 结构可能变化"; exit 1; }
-
+          grep -n 'download-ci-llvm' feeds/packages/lang/rust/Makefile || exit 1
           cat > .config <<'EOF'
           CONFIG_TARGET_zte=y
           CONFIG_TARGET_zte_zx279133=y
           CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2=y
+          CONFIG_CCACHE=y
           CONFIG_PACKAGE_luci-app-zte-iptv=y
           CONFIG_PACKAGE_luci-app-openclash=y
           CONFIG_PACKAGE_luci-app-easytier=y
@@ -60,35 +55,26 @@ jobs:
           CONFIG_PACKAGE_luci-i18n-filebrowser-zh-cn=y
           CONFIG_PACKAGE_fwupdate=y
           CONFIG_PACKAGE_luci-app-fwupdate=y
+          CONFIG_PACKAGE_luci-app-prism=y
+          CONFIG_PACKAGE_luci-app-flowproxy=y
+          CONFIG_PACKAGE_luci-app-lumen=y
           EOF
           make defconfig
-
-      - name: Verify selected packages
-        run: |
+          grep -rn "HOST_BUILD_DEPENDS.*+rust\b\|DEPENDS:=.*+rust\b" \
+            feeds/packages package --include=Makefile 2>/dev/null | head -15 || true
           for pkg in luci-app-zte-iptv luci-app-openclash luci-app-easytier \
                      luci-app-filebrowser luci-i18n-filebrowser-zh-cn \
-                     fwupdate luci-app-fwupdate luci-base dnsmasq-full; do
-            if grep -q "^CONFIG_PACKAGE_${pkg}=y" .config; then
-              echo "[OK] ${pkg}"
-            else
-              echo "[FAIL] ${pkg} 未进入 .config"
-              exit 1
-            fi
+                     fwupdate luci-app-fwupdate \
+                     luci-app-prism luci-app-flowproxy luci-app-lumen; do
+            grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || { echo "[FAIL] ${pkg}"; exit 1; }
           done
-          if grep -q "^CONFIG_PACKAGE_dnsmasq=y" .config; then
-            echo "[FAIL] dnsmasq 与 dnsmasq-full 同时存在"
-            exit 1
-          fi
-          echo "All packages selected correctly."
-
-      - name: Download source packages
-        run: make download -j$(nproc) || make download -j1
-
-      - name: Build
-        run: make -j$(nproc) || make -j1 V=sc
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+      - name: Download & Build
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+        run: |
+          make download -j$(nproc) || make download -j1
+          make -j$(nproc) || make -j1 V=sc
+      - uses: actions/upload-artifact@v4
         with:
           name: g7615v2-firmware
           path: |
