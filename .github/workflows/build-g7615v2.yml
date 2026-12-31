@@ -52,14 +52,13 @@ jobs:
           CONFIG_PACKAGE_luci-app-easytier=y
           CONFIG_PACKAGE_fwupdate=y
           CONFIG_PACKAGE_luci-app-fwupdate=y
-          CONFIG_PACKAGE_luci-app-lxc=y
           EOF
           make defconfig
 
       - name: Verify selected packages
         run: |
           for pkg in luci-app-zte-iptv luci-app-openclash luci-app-easytier \
-                     fwupdate luci-app-fwupdate luci-app-lxc dnsmasq-full; do
+                     fwupdate luci-app-fwupdate dnsmasq-full; do
             if grep -q "^CONFIG_PACKAGE_${pkg}=y" .config; then
               echo "[OK] ${pkg}"
             else
